@@ -140,32 +140,46 @@ Reproduce with `cargo run --release -p av2-gpu --example thr -- clip.obu`, which
 takes seconds. `bench_decode` measures the same speed after checking every frame
 against the CPU decoder (see "Build and test" above for making clips).
 
-### Metal on Apple M4
+### Metal on Apple M4 and M4 Max
 
-Pictures per second on an Apple M4 (10 CPU cores, 24 GB, macOS 27.3) with the two bundled
-clips, repeated. Median of 5 interleaved runs against dav2d 293407c (release build with NEON,
-auto threads), with other programs using one to two cores. The output of both decoders has
-the MD5 of AVM's `avmdec`.
+Pictures per second against dav2d (CPU), with the output left on the GPU. The five clips are
+in this repository (the synthetic ones in `crates/av2-gpu/examples/data`, the others in
+`clips`); dav2d decoded each one repeated up to the number of frames in the table.
 
-| Clip | Metal, on the GPU | Metal, copied to the host | dav2d (CPU) | ratio |
-| --- | --- | --- | --- | --- |
-| `tears1080.obu`, 1920x856 | 269 | 262 | 221 | 1.2x |
-| `tears4k.obu`, 3840x1714 | 85 | 83 | 90 | 0.95x |
+**M4** (10 CPU cores, 24 GB, macOS 27.3; dav2d 293407c, release build with NEON, auto
+threads). Median of 6 to 7 interleaved runs, and the best run in brackets:
 
-The ratio is for the output on the GPU. dav2d keeps about 8 of the 10 cores busy for this,
-the Metal decoder little more than one. dav2d reacts more to other load: with a virtual
-machine running, it fell to 55 at 4K, and Metal to 81.
+| Clip | Metal (GPU) | dav2d (CPU) | ratio |
+| --- | --- | --- | --- |
+| 720p synthetic, 2000 frames | 489 (507) | 567 (584) | 0.86x (0.87x) |
+| 1080p synthetic, 1998 frames | 288 (296) | 275 (309) | 1.05x (0.96x) |
+| 4K synthetic, 240 frames | 67 (71) | 51 (53) | 1.31x (1.35x) |
+| 1080p film, 1920x856, 660 frames | 313 (319) | 223 (229) | 1.40x (1.39x) |
+| 4K film, 3840x1714, 340 frames | 105 (105) | 88 (94) | 1.20x (1.12x) |
+
+Background services of macOS used up to four cores in some of the runs. That slows dav2d,
+which needs all cores, much more than the Metal decoder.
+
+**M4 Max** (a separate measurement, before `inter` and `refine` changed to threadgroups of 32,
+which made the M4 8 to 15% faster; the version of dav2d was not recorded):
+
+| Clip | Metal (GPU) | dav2d (CPU) | ratio |
+| --- | --- | --- | --- |
+| 720p synthetic, 2000 frames | 439 | 866 | 0.51x |
+| 1080p synthetic, 1998 frames | 351 | 474 | 0.74x |
+| 4K synthetic, 240 frames | 105 | 90 | 1.16x |
+| 1080p film, 1920x856, 660 frames | 469 | 346 | 1.36x |
+| 4K film, 3840x1714, 340 frames | 222 | 153 | 1.45x |
 
 dav2d is not finished for ARM: about 64% of its processor time at 1080p goes to the
 guided detail filter (`gdf_prep_c`), which has no NEON version at this commit. Expect it to
-become faster. The table above is for another machine and other, longer clips, so its numbers
-cannot be compared with these: the bundled ones have a key frame every 33 and 17 pictures,
-and key frames take the longest.
+become faster.
 
 This project's own CPU decoder reaches 5.5 and 1.4 pictures per second (`thr_cpu`). It is a
 model for the tests, without SIMD or threads.
 
-GPU time per frame in ms, from `bench_decode` (one frame at a time, median of 5 runs
+GPU time per frame in ms on the M4, measured before `inter` and `refine` changed to threadgroups
+of 32, from `bench_decode` (one frame at a time, median of 5 runs
 for 1080p and 3 for 4K; they vary by up to a third with the other load):
 
 | Clip | Inter | Transform | Intra | Deblock | CDEF | CCSO | Restoration | Total |
