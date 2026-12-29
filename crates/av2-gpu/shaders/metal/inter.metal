@@ -13,6 +13,9 @@
 // Whether all parts are of the kind `Simple` in src/inter.rs. Without the code and memory for
 // the others, more workgroups run at the same time.
 constexpr constant bool SIMPLE = C0;
+// The size of a threadgroup, see Shader::threads. It is that of a SIMD group of Apple's devices,
+// so that barriers cost little. With 64, this shader is about a fifth slower.
+constexpr constant int THREADS = 32;
 constexpr constant uint SPECIAL =
     WARP | WARP << 1 | WEDGE | DIFFERENCE | BUILD_TIP | SEARCH | FLOW | STORE;
 constexpr constant uint POSSIBLE = ~(SIMPLE ? SPECIAL : 0u);
@@ -190,7 +193,7 @@ struct Shader {
         const int LIMIT = (1 << 16) - 1;
         if (any(lessThan(mvs - 32, int4(-LIMIT))) || any(greaterThan(mvs + 16, int4(LIMIT)))) return;
         // Two more samples on each side of the part, and two for the offsets.
-        for (int i = id; i < (size.x + 8) * (size.y + 8); i += 64) {
+        for (int i = id; i < (size.x + 8) * (size.y + 8); i += THREADS) {
             int2 at = int2(i % (size.x + 8), i / (size.x + 8));
             for (int list = 0; list < 2; list++) {
                 int2 mv = list == 0 ? mvs.xy : mvs.zw;
@@ -203,7 +206,7 @@ struct Shader {
         int count = wide.x * (wide.y >> 1);
         if (has(ALLOW_CENTER)) {
             int sum = 0;
-            for (int i = id; i < count; i += 64) sum += differenceAt(int2(0), wide.x, i);
+            for (int i = id; i < count; i += THREADS) sum += differenceAt(int2(0), wide.x, i);
             ADD(sads[12], sum);
             barrier();
             int center = sads[12] >> (bitDepth - 8);
@@ -213,7 +216,7 @@ struct Shader {
         int sample_ = id;
         for (int i = 0; i < 24; i++) {
             int index = i < 12 ? i : i + 1, sum = 0;
-            for (; sample_ < count; sample_ += 64) {
+            for (; sample_ < count; sample_ += THREADS) {
                 sum += differenceAt(int2(index % 5, index / 5) - 2, wide.x, sample_);
             }
             sample_ -= count;
@@ -258,7 +261,7 @@ struct Shader {
             sads[0] = 0;
         }
         if (id < 20) flowSums[id / 5][id % 5] = 0;
-        for (int i = id; i < size.x * size.y; i += 64) {
+        for (int i = id; i < size.x * size.y; i += THREADS) {
             int2 at = int2(i % size.x, i / size.x);
             for (int list = 0; list < 2; list++) {
                 int2 mv = list == 0 ? refinedMvs.xy : refinedMvs.zw;
@@ -268,7 +271,7 @@ struct Shader {
         barrier();
         if (has(IN_TIP | BUILD_TIP)) {
             int sum = 0;
-            for (int i = id; i < size.x * size.y; i += 64) {
+            for (int i = id; i < size.x * size.y; i += THREADS) {
                 int at = i / size.x * WIDE + i % size.x;
                 sum += abs(clip(rough[0][at]) - clip(rough[1][at]));
             }
@@ -284,7 +287,7 @@ struct Shader {
             references[referenceIndex(1)].distance);
         if (d.x == 0) return;
         int2 blocks = size / n;
-        for (int i = id; i < size.x * size.y; i += 64) {
+        for (int i = id; i < size.x * size.y; i += THREADS) {
             int2 at = int2(i % size.x, i / size.x);
             int j = at.y * WIDE + at.x;
             int u = gradient(d, at, int2(1, 0), at.x, size.x);
@@ -625,14 +628,14 @@ struct Shader {
                 // Without a vertical filter, only the rows of the part itself.
                 bool only = plains[list].phase.y == 0;
                 int first = only ? 3 : 0, count = (only ? size.y : size.y + 7) * size.x;
-                for (int i = id; i < count; i += 64) {
+                for (int i = id; i < count; i += THREADS) {
                     int row = first + (i >> log2W), x = i & (size.x - 1);
                     filtered[list][row * 16 + x] = plainHorizontal(list, x, row);
                 }
                 continue;
             }
             int rows = (size.y + blockSize[list].y - 1) / blockSize[list].y * blockRows[list];
-            for (int i = id; i < rows * size.x; i += 64) {
+            for (int i = id; i < rows * size.x; i += THREADS) {
                 int row = i >> log2W, x = i & (size.x - 1);
                 filtered[list][row * 16 + x] = horizontal(list, x, row);
             }
@@ -643,7 +646,7 @@ struct Shader {
             int2 blockSize_ = int2(part.areaSize & 0xffffu, part.areaSize >> 16);
             wedge = findWedge(int(part.size >> 24), blockSize_);
         }
-        for (int i = id; i < (size.x * size.y >> 1); i += 64) {
+        for (int i = id; i < (size.x * size.y >> 1); i += THREADS) {
             int2 at = int2((i & ((size.x >> 1) - 1)) * 2, i >> (log2W - 1)), values;
             for (int x = 0; x < 2; x++) {
                 values[x] = combined(at + int2(x, 0), wedge);

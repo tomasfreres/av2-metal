@@ -46,7 +46,9 @@ impl Shader {
     fn threads(&self) -> MTLSize {
         let [width, height] = match self.name {
             "forward_transform" | "me" | "download" => [256, 1],
-            "inverse_transform" | "inter" | "refine" | "predict" => [64, 1],
+            "inverse_transform" | "predict" => [64, 1],
+            // THREADS in these shaders
+            "inter" | "refine" => [32, 1],
             _ => [8, 8],
         };
         MTLSize { width, height, depth: 1 }

@@ -27,6 +27,10 @@ struct Taps {
     int4 first, last;
 };
 
+// The size of a threadgroup, see Shader::threads. It is that of a SIMD group of Apple's devices,
+// so that barriers cost little. With 64, this shader is about a fifth slower.
+constexpr constant int THREADS = 32;
+
 struct Shared {
     ushort window[2][(15 + 7) * 16];
     // Predictions with the bilinear filter from 4 samples above and left of the part on. The
@@ -95,7 +99,7 @@ struct Shader {
         const device ushort* picture = references[index].samples;
         Area luma = lumaAreas[list], chroma = chromaAreas[list];
         // Two samples per word: first 15 rows of 8 words, then 7 rows with 4 words of each plane.
-        for (int i = id; i < 22 * 8; i += 64) {
+        for (int i = id; i < 22 * 8; i += THREADS) {
             int row = i >> 3, column = i & 7, plane = 0;
             int2 low = luma.low, high = luma.high;
             if (row >= 15) {
@@ -158,7 +162,7 @@ struct Shader {
         if (!isAllowed || has(ALLOW_CENTER)) {
             // First only the samples for the offset zero, which is mostly good enough: those of
             // differenceAt(), and the other rows of 8x8 for optical flow.
-            for (int i = id; i < COUNT + 32; i += 64) {
+            for (int i = id; i < COUNT + 32; i += THREADS) {
                 int j = i - COUNT;
                 fillRough(start, j < 0 ? int2(i % 12, i / 12 * 2) + 2
                                        : int2(j & 7, j >> 3 << 1) + int2(4, 5));
@@ -166,20 +170,20 @@ struct Shader {
             barrier();
             if (!isAllowed) return;
             int sum = 0;
-            for (int i = id; i < COUNT; i += 64) sum += differenceAt(int2(0), i);
+            for (int i = id; i < COUNT; i += THREADS) sum += differenceAt(int2(0), i);
             ADD(sads[12], sum);
             barrier();
             int center = sads[12] >> (bitDepth - 8);
             if (center - (center >> 3) < 12 * 12 * 2) return;
         }
         // Two more samples on each side of the part, and two for the offsets.
-        for (int i = id; i < 256; i += 64) fillRough(start, int2(i & 15, i >> 4));
+        for (int i = id; i < 256; i += THREADS) fillRough(start, int2(i & 15, i >> 4));
         barrier();
         // The samples of all offsets but the one in the center, one after the other.
         int i = id;
         for (int n = 0; n < 24; n++) {
             int index = n < 12 ? n : n + 1, sum = 0;
-            for (; i < COUNT; i += 64) sum += differenceAt(int2(index % 5, index / 5) - 2, i);
+            for (; i < COUNT; i += THREADS) sum += differenceAt(int2(index % 5, index / 5) - 2, i);
             i -= COUNT;
             ADD(sads[index], sum);
         }
@@ -212,20 +216,31 @@ struct Shader {
     int4 opticalFlow(int id) {
         int2 d = flowDirections(references[part.references & 0xffu].distance,
             references[part.references >> 8 & 0xffu].distance);
-        int2 at = int2(id & 7, id >> 3);
-        int center = (at.y + 4) * 16 + at.x + 4, moved = offset_.y * 16 + offset_.x;
-        int first = int(rough[center + moved] & 0xffffu), second = int(rough[center - moved] >> 16);
-        blended[id] = round2Signed(d.x * first - d.y * second, bitDepth - 8);
-        ADD(difference, abs(first - second));
+        int differences[64 / THREADS], total = 0;
+        for (int n = 0; n < 64 / THREADS; n++) {
+            int i = id + n * THREADS, center = ((i >> 3) + 4) * 16 + (i & 7) + 4;
+            int moved = offset_.y * 16 + offset_.x;
+            int first = int(rough[center + moved] & 0xffffu);
+            int second = int(rough[center - moved] >> 16);
+            blended[i] = round2Signed(d.x * first - d.y * second, bitDepth - 8);
+            differences[n] = first - second;
+            total += abs(first - second);
+        }
+        ADD(difference, total);
         barrier();
         if (difference >> (bitDepth - 8) < flowThreshold || d.x == 0) return int4(0);
-        int u = gradient(id, 1, at.x), v = gradient(id, 8, at.y);
-        int w = round2Signed(first - second, bitDepth - 8);
-        ADD(flowSums[0], u * u + 1);
-        ADD(flowSums[1], v * v + 1);
-        ADD(flowSums[2], u * v);
-        ADD(flowSums[3], u * w);
-        ADD(flowSums[4], v * w);
+        int sums[5] = {0, 0, 0, 0, 0};
+        for (int n = 0; n < 64 / THREADS; n++) {
+            int i = id + n * THREADS;
+            int u = gradient(i, 1, i & 7), v = gradient(i, 8, i >> 3);
+            int w = round2Signed(differences[n], bitDepth - 8);
+            sums[0] += u * u + 1;
+            sums[1] += v * v + 1;
+            sums[2] += u * v;
+            sums[3] += u * w;
+            sums[4] += v * w;
+        }
+        for (int i = 0; i < 5; i++) ADD(flowSums[i], sums[i]);
         barrier();
         if (id > 0) return int4(0);
         int2 flow = solveFlow(flowSums[0], flowSums[1], flowSums[2], flowSums[3], flowSums[4]);
@@ -308,13 +323,13 @@ struct Shader {
         lumaTaps[1] = loadTaps(8, lumaStart.z & 15);
         chromaTaps[0] = loadTaps(areaSize.x, chromaStart.x & 15);
         chromaTaps[1] = loadTaps(areaSize.x, chromaStart.z & 15);
-        for (int i = id; i < LUMA_ROWS * 8; i += 64) {
+        for (int i = id; i < LUMA_ROWS * 8; i += THREADS) {
             int2 at = int2(i & 7, i >> 3);
             int first = horizontal(0, lumaAreas[0], 0, lumaStart.xy >> 4, at, lumaTaps[0]);
             int second = horizontal(1, lumaAreas[1], 0, lumaStart.zw >> 4, at, lumaTaps[1]);
             filtered[i] = uint(first & 0xffff | second << 16);
         }
-        for (int i = id; i < CHROMA_ROWS * 8; i += 64) {
+        for (int i = id; i < CHROMA_ROWS * 8; i += THREADS) {
             int2 at = int2(i & 3, i >> 3);
             int window_ = CHROMA_WINDOW + (i & 4) * 2;
             int first = horizontal(0, chromaAreas[0], window_, chromaStart.xy >> 4, at, chromaTaps[0]);
@@ -324,7 +339,13 @@ struct Shader {
         barrier();
 
         // The vertical filter and the output: 32 pairs of samples of luma, 8 of each chroma plane.
-        if (id >= 48) return;
+        for (int i = id; i < 48; i += THREADS) {
+            finish(i, position, areaSize, index, lumaStart, chromaStart);
+        }
+    }
+
+    // The vertical filter and the output for pair `id` of samples.
+    void finish(int id, int2 position, int2 areaSize, int2 index, int4 lumaStart, int4 chromaStart) {
         bool isLuma = id < 32;
         int plane = isLuma ? 0 : 1 + (id >> 1 & 1);
         int2 at = int2((id & 3) * 2, id >> 2);
