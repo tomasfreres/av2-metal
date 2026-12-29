@@ -256,6 +256,39 @@ pub(crate) struct InterInput {
     pub needed: NeededRows,
 }
 
+/// Adds simple parts to `parts`, and makes one of those that are below each other in a block and
+/// move alike. That saves work, because the vertical filter needs seven more rows for each part.
+///
+/// Only the shader for Metal has the memory for parts of this height.
+fn merge_rows(parts: &mut Vec<Part>, simple: impl Iterator<Item = PlannedPart>) {
+    /// `MAX_ROWS` in shaders/metal/inter.metal depends on it.
+    const MAX_HEIGHT: u8 = 64;
+    let area = |part: &PlannedPart| (part.area_x, part.area_y, part.area_w, part.area_h);
+    let motion = |part: &PlannedPart| (part.flags, part.filter, part.refs, part.weight, part.mvs);
+    // The last part in each column of the current block, and its index in `parts`.
+    let mut columns: Vec<(PlannedPart, usize)> = Vec::new();
+    for part in simple {
+        if columns.first().is_some_and(|(first, _)| area(first) != area(&part)) {
+            columns.clear();
+        }
+        let continues = |above: &PlannedPart| {
+            (above.x, above.y + u16::from(above.h), above.w) == (part.x, part.y, part.w)
+                && motion(above) == motion(&part)
+                // The samples that chroma can read depend on the part.
+                && part.flags & LIMIT_CHROMA == 0
+                && above.h + part.h <= MAX_HEIGHT
+        };
+        if let Some((above, index)) = columns.iter_mut().find(|(above, _)| continues(above)) {
+            above.h += part.h;
+            parts[*index] = Part::new(above);
+        } else {
+            columns.retain(|(above, _)| above.x != part.x);
+            columns.push((part, parts.len()));
+            parts.push(Part::new(&part));
+        }
+    }
+}
+
 impl InterInput {
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
@@ -283,7 +316,12 @@ impl InterInput {
         let mut parts = Vec::with_capacity(planned.len());
         let ends = Kind::ALL.map(|kind| {
             let own = planned.iter().zip(&kinds).filter(|&(_, &own)| own == kind);
-            parts.extend(own.map(|(part, _)| Part::new(part)));
+            let own = own.map(|(part, _)| *part);
+            if cfg!(metal) && kind == Kind::Simple {
+                merge_rows(&mut parts, own);
+            } else {
+                parts.extend(own.map(|part| Part::new(&part)));
+            }
             parts.len()
         });
         let mut needed = NeededRows::default();

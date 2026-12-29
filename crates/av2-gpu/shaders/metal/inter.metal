@@ -4,8 +4,8 @@
 #include "wedge_types.metal"
 
 // Inter prediction, AV2 specification section 7.13.3. A workgroup handles one part of
-// a block: up to 16x16 luma samples and the chroma samples at the same position. Parts
-// do not depend on each other. av2_decoder::inter is the model; functions have
+// a block: up to 16x16 luma samples and the chroma samples at the same position. Simple parts
+// can have up to 64 rows, see merge_rows() in src/inter.rs. Parts do not depend on each other. av2_decoder::inter is the model; functions have
 // similar names.
 //
 // Coordinates and motion vectors are in the order x, y here.
@@ -21,7 +21,7 @@ constexpr constant uint SPECIAL =
 constexpr constant uint POSSIBLE = ~(SIMPLE ? SPECIAL : 0u);
 
 // Samples after the horizontal filter, in rows of 16, for each reference.
-constexpr constant int MAX_ROWS = SIMPLE ? 23 : 52;
+constexpr constant int MAX_ROWS = SIMPLE ? 64 + 7 : 52;
 // Predictions with the bilinear filter, for the search and for optical flow.
 constexpr constant int WIDE = 24;
 constexpr constant int ROUGH_SIZE = SIMPLE ? 1 : WIDE * WIDE;
@@ -334,8 +334,11 @@ struct Shader {
 
     bool isWarped(int list) { return has(WARP << list); }
 
+    // Without the search for better ones, no invocation has to wait for the shared value.
+    int4 currentMvs() { return SIMPLE ? part.mvs : int4(refinedMvs); }
+
     int2 motionOf(int list, int2 block) {
-        int4 mvs = refinedMvs;
+        int4 mvs = currentMvs();
         if (flow) {
             int2 cell = (block * blockSize[list]) << ss >> 2;
             mvs = flowMvs[cell.y * 4 + cell.x];
@@ -430,7 +433,7 @@ struct Shader {
         int y = ((t.start.y + t.step_.y * offset.y) >> 10) + i - 3;
         int4 readable = limits[list];
         if (ownLimits) {
-            int2 mv = list == 0 ? refinedMvs.xy : refinedMvs.zw;
+            int2 mv = list == 0 ? currentMvs().xy : currentMvs().zw;
             readable = areaOf(list, plane, origin + block * blockSize[list], blockSize[list], mv);
         }
         int n = flow ? blockSize[list].x : originSize.x;
@@ -588,7 +591,7 @@ struct Shader {
         if (flow && !limited) {
             if (plane > 0 && tip || has(BUILD_TIP) || has(IN_TIP) && has(REFINE)) {
                 limited = true;
-                limitMvs = refinedMvs;
+                limitMvs = currentMvs();
             }
         }
         if (flow && !(plane > 0 && tip)) {
@@ -665,8 +668,10 @@ struct Shader {
         int2 lumaPosition = int2(part.position & 0xffffu, part.position >> 16);
         int2 lumaSize = int2(part.size & 0xffu, part.size >> 8 & 0xffu);
 
-        if (id == 0) refinedMvs = part.mvs;
-        barrier();
+        if (!SIMPLE) {
+            if (id == 0) refinedMvs = part.mvs;
+            barrier();
+        }
         if (has(LUMA)) {
             int4 areas[2];
             for (int list = 0; list < 2 && has(SEARCH | FLOW); list++) {
@@ -677,7 +682,7 @@ struct Shader {
             if (has(SEARCH)) search(id, lumaPosition, lumaSize, areas);
             if (has(FLOW | STORE)) {
                 if (id < 16) {
-                    flowMvs[id] = refinedMvs * 2;
+                    flowMvs[id] = currentMvs() * 2;
                     flowDeltas[id] = int4(0);
                 }
                 barrier();
@@ -692,7 +697,7 @@ struct Shader {
                     int i = cell.y * 8 + cell.x * 2;
                     int4 change = flowDeltas[i];
                     if (small) change += flowDeltas[1] + flowDeltas[4] + flowDeltas[5];
-                    int4 mvs = refinedMvs
+                    int4 mvs = currentMvs()
                         + int4(round2Signed(change.xy, int2(small ? 3 : 1)),
                             round2Signed(change.zw, int2(small ? 3 : 1)));
                     // Longer ones are not used.

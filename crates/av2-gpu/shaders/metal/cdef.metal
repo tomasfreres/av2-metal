@@ -2,7 +2,8 @@
 #include "filters_types.metal"
 
 // Constrained directional enhancement filter, AV2 specification section 7.18.
-// An invocation filters all planes of an 8x8 luma block from A to B.
+// An invocation filters all planes of an 8x8 luma block from A to B. Blocks that stay as they are
+// are copied, so that B needs no copy of the whole frame before.
 
 constexpr constant int DIV_TABLE[9] = {0, 840, 420, 280, 210, 168, 140, 120, 105};
 // (column, row) of the taps.
@@ -157,13 +158,28 @@ struct Shader {
         return false;
     }
 
+    // Copies a plane of the block to B.
+    void pass_(int plane, int2 block) {
+        int2 ss = int2(planes[plane].ssX, planes[plane].ssY);
+        int2 origin = block * 8 >> ss, size = int2(8) >> ss;
+        int at = position(plane, origin.x, origin.y);
+        for (int y = 0; y < size.y; y++, at += planes[plane].stride) {
+            for (int x = 0; x < size.x; x += 4) {
+                *(device packed_ushort4*)(b + at + x) = *(device packed_ushort4*)(a + at + x);
+            }
+        }
+    }
+
     void main_() {
         int2 block = int2(globalId.xy);
         if (any(greaterThanEqual(block * 2, int2(miCols, miRows)))) return;
         int cell = cellAt(block.x * 8, block.y * 8);
         int index = side[cell + CELL_CDEF];
-        if (index < 0 || lossless(0, block)) return;
         int planeCount = planeIndex;
+        if (index < 0 || lossless(0, block)) {
+            for (int plane = 0; plane < planeCount; plane++) pass_(plane, block);
+            return;
+        }
         int all = cdefStrengths + index * 4;
         // The direction only matters for the primary strengths.
         int2 found = int2(0);
@@ -171,7 +187,10 @@ struct Shader {
             found = findDirection(block * 8);
         }
         for (planeId = 0; planeId < planeCount; planeId++) {
-            if (planeId == 1 && lossless(1, block)) return;
+            if (planeId == 1 && lossless(1, block)) {
+                for (int plane = 1; plane < planeCount; plane++) pass_(plane, block);
+                return;
+            }
             int strengths = all + (planeId > 0 ? 2 : 0);
             int primary = side[strengths] << (bitDepth - 8);
             int secondary = side[strengths + 1] << (bitDepth - 8);
@@ -183,8 +202,10 @@ struct Shader {
                 int log2 = min(findMSB(max(found.y >> 6, 1)), 12);
                 primary = found.y != 0 ? (primary * (4 + log2) + 8) >> 4 : 0;
             }
-            // B already has the samples of A.
-            if (primary == 0 && secondary == 0) continue;
+            if (primary == 0 && secondary == 0) {
+                pass_(planeId, block);
+                continue;
+            }
             int damping = cdefDamping + bitDepth - 8 - (planeId > 0 ? 1 : 0);
             region = bounds(cell + CELL_REGION) >> int4(ss.xx, ss.yy);
             int2 origin = block * 8 >> ss, size = int2(8) >> ss;

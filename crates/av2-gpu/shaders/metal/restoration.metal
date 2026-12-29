@@ -375,7 +375,16 @@ struct Shader {
             if (needed != 0u) loadWindow(int2(32) >> ss);
             barrier();
         }
-        if (isActive) filterUnit(luma, type);
+        if (isActive) {
+            filterUnit(luma, type);
+        } else if (all(unit == inside)) {
+            // C has no copy of the frame.
+            int2 ss = int2(plane.ssX, plane.ssY), origin = luma >> ss, size = int2(4) >> ss;
+            for (int y = 0; y < size.y; y++) {
+                int at = position(planeIndex, origin.x, origin.y + y);
+                for (int x = 0; x < size.x; x++) c[at + x] = b[at + x];
+            }
+        }
     }
 };
 

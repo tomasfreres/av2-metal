@@ -98,6 +98,8 @@ struct Shader {
         int index = int(part.references >> (8 * list) & 0xffu);
         const device ushort* picture = references[index].samples;
         Area luma = lumaAreas[list], chroma = chromaAreas[list];
+        const ReferencePlane first = references[index].planes[0],
+                             u = references[index].planes[1], v = references[index].planes[2];
         // Two samples per word: first 15 rows of 8 words, then 7 rows with 4 words of each plane.
         for (int i = id; i < 22 * 8; i += THREADS) {
             int row = i >> 3, column = i & 7, plane = 0;
@@ -110,8 +112,6 @@ struct Shader {
                 high = chroma.high;
             }
             int offset, stride;
-            ReferencePlane first = references[index].planes[0], u = references[index].planes[1],
-                           v = references[index].planes[2];
             offset = plane == 0 ? first.offset : plane == 1 ? u.offset : v.offset;
             stride = plane == 0 ? first.stride : plane == 1 ? u.stride : v.stride;
             // Rows and columns after the last ones are not used.

@@ -600,17 +600,21 @@ impl FilterPass {
                 );
             };
         let units = |plane: usize| (layouts[plane].width / 4, layouts[plane].height / 4);
-        let copy = |from: RawBuffer, to: RawBuffer, margin: usize| {
-            let rows = bands.rows(band, margin);
-            let ranges = layouts.iter().enumerate().map(|(i, plane)| {
-                // The last band also copies what comes after the last row.
-                let at = |luma: usize| ((luma >> ss_y(i)) * plane.stride).min(plane.len);
-                let end = if rows.end == usize::MAX { plane.len } else { at(rows.end) };
-                let bytes = |sample: usize| (plane.offset + sample) as u64 * 2;
-                bytes(at(rows.start))..bytes(end)
-            });
-            context.copy_ranges(commands, from, to, ranges);
-        };
+        // Copies the planes that no shader writes as a whole. Those for Metal also write the
+        // blocks that they do not change.
+        let copy =
+            |from: RawBuffer, to: RawBuffer, margin: usize, written: &dyn Fn(usize) -> bool| {
+                let rows = bands.rows(band, margin);
+                let copied = |&(i, _): &(usize, _)| !(cfg!(metal) && written(i));
+                let ranges = layouts.iter().enumerate().filter(copied).map(|(i, plane)| {
+                    // The last band also copies what comes after the last row.
+                    let at = |luma: usize| ((luma >> ss_y(i)) * plane.stride).min(plane.len);
+                    let end = if rows.end == usize::MAX { plane.len } else { at(rows.end) };
+                    let bytes = |sample: usize| (plane.offset + sample) as u64 * 2;
+                    bytes(at(rows.start))..bytes(end)
+                });
+                context.copy_ranges(commands, from, to, ranges);
+            };
 
         if band == 0 {
             self.record_units(commands);
@@ -638,7 +642,7 @@ impl FilterPass {
 
         let result = result_index(h, last);
         if result >= 1 {
-            copy(a, b, CDEF_MARGIN);
+            copy(a, b, CDEF_MARGIN, &|_| h.cdef.is_some());
             if h.cdef.is_some() {
                 let blocks = (mi_cols.div_ceil(2), mi_rows.div_ceil(2));
                 dispatch(CDEF, [layouts.len(), 0], blocks, 64, CDEF_MARGIN);
@@ -656,7 +660,11 @@ impl FilterPass {
         write_timestamp(2);
 
         if result == 2 {
-            copy(b, c, RESTORATION_MARGIN);
+            if cfg!(metal) {
+                // For CCSO, if there is nothing to copy.
+                wait();
+            }
+            copy(b, c, RESTORATION_MARGIN, &|plane| is_restored(h, plane));
             for plane in (0..layouts.len()).filter(|&plane| is_restored(h, plane)) {
                 let constants =
                     [plane > 0, plane == 0 && h.gdf.is_some(), self.same_region].map(u32::from);
