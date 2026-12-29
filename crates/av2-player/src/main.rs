@@ -2,10 +2,14 @@
 //!
 //!     av2play <input.obu> [--fps N] [--cpu]
 //!
-//! Decodes on the GPU (Vulkan compute) when a device is available, else on the
-//! CPU, and presents with a second Vulkan device. `--fps` sets the frame rate,
+//! Decodes on the GPU (Vulkan compute, or Metal on macOS) when a device is available, else
+//! on the CPU, and presents with a second Vulkan or Metal device. `--fps` sets the frame rate,
 //! since raw OBU streams carry no timing (default 25).
 
+#[cfg(not(target_os = "macos"))]
+mod present;
+#[cfg(target_os = "macos")]
+#[path = "present_metal.rs"]
 mod present;
 
 use av2_bitstream::{Obu, leb128};
@@ -136,7 +140,7 @@ impl ApplicationHandler for App {
                 self.window = Some(window);
             }
             Err(e) => {
-                eprintln!("av2play: no presentable Vulkan device: {e}");
+                eprintln!("av2play: no device can present: {e}");
                 event_loop.exit();
             }
         }

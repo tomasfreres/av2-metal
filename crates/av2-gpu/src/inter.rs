@@ -1,11 +1,10 @@
 //! Inter prediction from reference frames.
 use crate::{
     Buffer, Context, Error, MemoryUse, Picture, PlaneLayout, Result,
-    context::{Commands, Point},
+    context::{Commands, Point, RawBuffer},
     frame::MISSING_REFERENCE,
     program::{Program, shader},
 };
-use ash::vk;
 use av2_bitstream::*;
 use av2_decoder::plan::{Part as PlannedPart, WarpPlan as PlannedWarp, part_flags::*};
 use av2_dsp::{
@@ -118,6 +117,11 @@ impl UsedReferences {
             let submitted = |picture: &Arc<Picture>| picture.progress.is_submitted(rows);
             rows == 0 || picture.as_ref().is_none_or(submitted)
         })
+    }
+
+    /// The samples of all pictures.
+    pub fn buffers(&self) -> impl Iterator<Item = RawBuffer> {
+        self.0.iter().flatten().map(|picture| picture.samples.raw)
     }
 
     /// Waits until the commands for some luma rows of each reference are submitted. Returns
@@ -370,7 +374,7 @@ impl InterPass {
     }
 
     /// Records the prediction of the prepared frame into `samples`.
-    pub fn record(&self, commands: Commands, samples: vk::Buffer) {
+    pub fn record(&self, commands: Commands, samples: RawBuffer) {
         if self.ends.iter().all(|&end| end == 0) {
             return;
         }

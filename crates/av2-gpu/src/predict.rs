@@ -2,12 +2,11 @@
 use crate::{
     Buffer, Context, Error, MemoryUse, PlaneLayout, Result,
     bands::Bands,
-    context::{Commands, SHADER_ACCESS, barrier},
+    context::{Commands, RawBuffer, SHADER_ACCESS, barrier},
     inter::NeededRows,
     program::{Program, shader},
     transform::TransformBatch,
 };
-use ash::vk;
 use av2_bitstream::*;
 use av2_decoder::{
     copy::BlockCopy,
@@ -1079,7 +1078,7 @@ pub(crate) struct PredictPass {
 
 /// The buffers of other passes that the shader needs: samples, residuals, and
 /// [`Reference::table`](crate::inter::Reference::table).
-pub(crate) type SharedBuffers = [vk::Buffer; 3];
+pub(crate) type SharedBuffers = [RawBuffer; 3];
 
 impl PredictPass {
     pub fn new(context: &Arc<Context>) -> Result<Self> {

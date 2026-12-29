@@ -1,9 +1,8 @@
 use crate::{
     Buffer, Context, Error, MemoryUse, Result,
-    context::{ANY_ACCESS, Commands, HOST_READ, barrier},
+    context::{ANY_ACCESS, Commands, HOST_READ, RawBuffer, barrier},
     program::{Program, shader},
 };
-use ash::vk;
 use av2_bitstream::CoefRange;
 use av2_dsp::transform::{Tx1d, TxKind, TxSize};
 use std::{
@@ -333,7 +332,7 @@ impl TransformPass {
 
     /// Sets where the prepared batch stores its residuals (`target`), and the samples of
     /// the frame (`frame`) that blocks with [`ADD`] add to.
-    pub(crate) fn set_targets(&self, target: vk::Buffer, frame: vk::Buffer) {
+    pub(crate) fn set_targets(&self, target: RawBuffer, frame: RawBuffer) {
         let (Some(blocks), Some(coefs)) = (&self.blocks, &self.coefs) else {
             panic!("prepare() comes first");
         };

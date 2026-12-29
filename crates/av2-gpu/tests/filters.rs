@@ -31,7 +31,7 @@ fn compare(
 
 #[test]
 fn filters_match_the_cpu_decoder() {
-    let context = Context::new().expect("this test needs a Vulkan device");
+    let context = Context::new().expect("this test needs a GPU");
     let mut pass = FilterPass::new(&context).unwrap();
     let mut wrong = Vec::new();
     let mut count = 0;
@@ -49,7 +49,7 @@ fn filters_match_the_cpu_decoder() {
 /// Random samples reach extreme values and classes that real pictures do not.
 #[test]
 fn filters_match_on_random_samples() {
-    let context = Context::new().expect("this test needs a Vulkan device");
+    let context = Context::new().expect("this test needs a GPU");
     let mut pass = FilterPass::new(&context).unwrap();
     let mut wrong = Vec::new();
     let mut rng = Rng(3);

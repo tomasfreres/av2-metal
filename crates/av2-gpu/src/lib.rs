@@ -1,11 +1,14 @@
-//! Vulkan compute for AV2: reconstruction when decoding, the forward transform
+//! GPU compute for AV2: reconstruction when decoding, the forward transform
 //! and quantization when encoding.
 //!
 //! Portable by design: requires Vulkan 1.3 and a compute queue, and nothing
 //! vendor specific. The device is chosen by type, or by name with `AV2_GPU`.
+//! On macOS it uses Metal 3 instead, unless the feature `vulkan` is on. The build script sets
+//! `metal` accordingly. Only `context` and `program` differ between both.
 
 mod bands;
 mod block_cache;
+#[cfg(not(metal))]
 mod context;
 mod decoder;
 mod download;
@@ -15,11 +18,17 @@ mod frame;
 mod grain;
 mod inter;
 mod me;
+#[cfg(metal)]
+mod metal;
 mod predict;
+#[cfg(not(metal))]
 mod program;
 mod team;
 mod trace;
 mod transform;
+
+#[cfg(metal)]
+use metal::{context, program};
 
 pub use block_cache::BlockCache;
 pub use context::{Buffer, Context, Error, MemoryUse};

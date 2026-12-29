@@ -2,7 +2,7 @@
 
 ## Decision
 
-The CPU parses the bitstream. Vulkan compute does the sample work: inverse
+The CPU parses the bitstream. Vulkan compute, or Metal on macOS, does the sample work: inverse
 transforms, prediction and the in-loop filters.
 
 ## Why parsing stays on the CPU
@@ -68,6 +68,22 @@ The primary target is the Radeon RX 7900 XT (RDNA 3). The baseline is core
 Vulkan 1.3 compute, 64 invocations per workgroup and 32-bit storage. Faster paths
 (8- and 16-bit storage, chosen subgroup sizes, integer dot product) are to be
 detected at run time and must have a fallback.
+
+### Metal
+
+macOS has no Vulkan driver of its own, so there is a second backend for it. Only
+`context.rs` and `program.rs` use Vulkan directly; `src/metal/` has the same interface, and
+all passes above are shared. The shaders exist twice, in GLSL and in Metal's language.
+
+- A timeline semaphore becomes an `MTLSharedEvent`, a pipeline barrier a memory barrier in an
+  encoder with concurrent dispatches, and an `MTLFence` puts the encoders of a queue in order.
+- Specialization constants become macros, because sizes of arrays depend on them.
+- Samples are accessed as 16-bit values instead of pairs in words.
+- Host and device share the memory, so there is no copy queue.
+- The prediction stage always runs one dispatch per level. Metal does not promise progress
+  for a threadgroup that another one waits for, and a hang would stop the whole desktop.
+- Threadgroup memory limits how many threadgroups run at once on Apple's devices. With 16-bit
+  instead of 32-bit values in it, inter prediction and loop restoration became clearly faster.
 
 ## Transform stage
 

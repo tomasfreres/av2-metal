@@ -34,6 +34,10 @@ fn stale(source: &Path, spv: &Path) -> bool {
 fn main() {
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-env-changed=GLSLANG");
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
+        // present_metal.rs contains the source of its shader.
+        return;
+    }
     let out_dir_string = env::var("OUT_DIR").unwrap();
     let out_dir = Path::new(&out_dir_string);
     match compiler() {

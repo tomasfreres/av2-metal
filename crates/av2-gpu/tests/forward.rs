@@ -40,7 +40,7 @@ fn reference_levels(residuals: &[i32], b: &ForwardBlock, out: &mut [i32]) {
 
 #[test]
 fn gpu_matches_scalar_model() {
-    let context = Context::new().expect("this test needs a Vulkan device");
+    let context = Context::new().expect("this test needs a GPU");
     let mut pass = ForwardPass::new(&context).unwrap();
 
     let mut rng = Rng(11);

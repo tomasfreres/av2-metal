@@ -156,7 +156,7 @@ fn cpu_matches_avm() {
 fn gpu_matches_avm_when_a_device_exists() {
     // use_gpu = 2 requires a Vulkan 1.3 device; without one, skip.
     if open(2).is_err() {
-        eprintln!("no Vulkan device, skipping the GPU test");
+        eprintln!("no GPU, skipping the GPU test");
         return;
     }
     check(2, ".", 4096).unwrap();

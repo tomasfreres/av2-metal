@@ -2,10 +2,9 @@
 use crate::{
     Buffer, Context, Error, MemoryUse, PlaneLayout, Result,
     bands::Bands,
-    context::{ANY_ACCESS, Commands, HOST_READ, SHADER_ACCESS, barrier},
+    context::{ANY_ACCESS, Commands, HOST_READ, RawBuffer, SHADER_ACCESS, barrier},
     program::{Program, shader},
 };
-use ash::vk;
 use av2_bitstream::*;
 use av2_decoder::{
     Stage, SubPu,
@@ -435,7 +434,7 @@ pub struct FilterPass {
     /// CurrFrame, CdefFrame and LrFrame.
     samples: [Option<Buffer<u16>>; 3],
     /// The same, also after `take`
-    raw_samples: [vk::Buffer; 3],
+    raw_samples: [RawBuffer; 3],
     /// Buffers that can replace those that [`FilterPass::take`] took.
     spare: Vec<Buffer<u16>>,
     result: Option<Buffer<u16>>,
@@ -471,7 +470,7 @@ impl FilterPass {
             counts: ListCounts::default(),
             side: None,
             samples: [None, None, None],
-            raw_samples: [vk::Buffer::null(); 3],
+            raw_samples: [RawBuffer::null(); 3],
             spare: Vec::new(),
             result: None,
             layouts: Vec::new(),
@@ -547,7 +546,7 @@ impl FilterPass {
     }
 
     /// The buffer for the reconstructed samples of the prepared frame.
-    pub(crate) fn input(&self) -> vk::Buffer {
+    pub(crate) fn input(&self) -> RawBuffer {
         self.raw_samples[0]
     }
 
@@ -601,7 +600,7 @@ impl FilterPass {
                 );
             };
         let units = |plane: usize| (layouts[plane].width / 4, layouts[plane].height / 4);
-        let copy = |from: vk::Buffer, to: vk::Buffer, margin: usize| {
+        let copy = |from: RawBuffer, to: RawBuffer, margin: usize| {
             let rows = bands.rows(band, margin);
             let ranges = layouts.iter().enumerate().map(|(i, plane)| {
                 // The last band also copies what comes after the last row.

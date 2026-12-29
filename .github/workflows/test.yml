@@ -16,3 +16,11 @@ jobs:
         env:
           AV2_VALIDATION: 1
       - run: cargo clippy --workspace --all-targets -- -D warnings
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --workspace --all-targets
+      # The virtual machines may lack Metal 3, so the GPU tests only run on real devices.
+      - run: cargo test -p av2-bitstream -p av2-dsp -p av2-decoder
+      - run: cargo clippy --workspace --all-targets -- -D warnings

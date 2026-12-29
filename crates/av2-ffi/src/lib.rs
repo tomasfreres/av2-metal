@@ -83,8 +83,8 @@ pub struct Av2Picture {
 /// Settings for [`av2_decoder_open`]. Pass NULL for the defaults.
 #[repr(C)]
 pub struct Av2Settings {
-    /// 0: decode on the CPU. 1 (default): on the GPU when a Vulkan 1.3 device is
-    /// available, else on the CPU. 2: GPU only, fail when there is no device.
+    /// 0: decode on the CPU. 1 (default): on the GPU when a Vulkan 1.3 device
+    /// (macOS: Metal 3) is available, else on the CPU. 2: GPU only, fail when there is no device.
     pub use_gpu: c_int,
     /// Only use a GPU whose name contains this string. NULL accepts any device
     /// (equivalent to the `AV2_GPU` environment variable).

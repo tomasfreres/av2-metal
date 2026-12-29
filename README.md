@@ -1,6 +1,7 @@
 # av2-vulkan
 
-An AV2 video codec in Rust, with reconstruction in Vulkan compute shaders.
+An AV2 video codec in Rust, with reconstruction in compute shaders: Vulkan on Windows and
+Linux, Metal on macOS.
 It targets the [AV2 v1.0.0 specification](https://av2.aomedia.org/). The decoder
 comes first. The encoder will reuse its reconstruction stages.
 
@@ -31,10 +32,11 @@ scaled references, and all prediction tools for inter blocks.
   are the model that the shaders are tested against.
 - `crates/av2-decoder`: the CPU decoder, which is the model for the GPU decoder.
   It is written for clarity, not speed.
-- `crates/av2-gpu`: Vulkan device handling and compute stages.
+- `crates/av2-gpu`: device handling (Vulkan, or Metal on macOS) and compute stages.
 - `crates/av2-ffi`: C API for the decoder (dav1d-style), as `av2.dll` / `libav2.so` /
-  `libav2.a`; header in `crates/av2-ffi/include/av2.h`.
-- `crates/av2-player`: `av2play`, a minimal windowed player (winit + Vulkan swapchain).
+  `libav2.dylib` / `libav2.a`; header in `crates/av2-ffi/include/av2.h`.
+- `crates/av2-player`: `av2play`, a minimal windowed player (winit + a Vulkan swapchain, or a
+  `CAMetalLayer` on macOS).
 - `crates/av2-encoder`: the encoder (`av2enc`), see docs/encoder.md.
 - `contrib/vlc-av2`: a VLC codec module patch, modeled on VLC's dav1d module.
 - `docs/architecture.md`: what runs where, and why.
@@ -44,7 +46,7 @@ scaled references, and all prediction tools for inter blocks.
 ## Build and test
 
 Needs Rust 1.95+ (`rust-version` in `Cargo.toml`; Cargo refuses older toolchains) and,
-for the GPU tests, a Vulkan 1.3 driver. A software driver such as
+for the GPU tests, a Vulkan 1.3 driver, or macOS with Metal 3. A software driver such as
 lavapipe (`mesa-vulkan-drivers`) is enough to check correctness.
 
 The x86-64 targets are built for x86-64-v3 (`.cargo/config.toml`): the binaries need
@@ -54,14 +56,26 @@ environment variable replaces these flags.
 
     cargo test --workspace
 
-To decode a stream to raw planar video:
+To decode a stream to raw planar video, on the CPU or on the GPU:
 
     cargo run --release --bin av2dec -- input.obu output.yuv
+    cargo run --release -p av2-gpu --example gpu_dec -- input.obu output.yuv
 
 - `AV2_GPU=<text>` selects the device whose name contains the text.
 - `AV2_WAIT=0` or `1` selects how blocks wait for their neighbours, see the prediction
   stage in docs/architecture.md.
 - `AV2_VALIDATION=1` enables the Khronos validation layer.
+
+### macOS
+
+The GPU path uses Metal and needs a device of the family Metal 3 and Rust, but no Vulkan
+loader, MoltenVK or shader compiler: the system compiles the shaders at the first start and
+keeps them in its cache. Only Apple M4 has been tested. For Metal's own checks, set
+`MTL_DEBUG_LAYER=1` and `MTL_SHADER_VALIDATION=1` instead of `AV2_VALIDATION`. The cargo
+feature `vulkan` of `av2-gpu` selects the Vulkan code on macOS too, for comparisons through
+a driver such as MoltenVK; it compiles, but has not been run.
+
+### Vulkan shaders
 
 `glslangValidator` is used if installed; otherwise the build uses the checked-in
 SPIR-V. Prebuilt Windows binaries are on the glslang GitHub releases (`glslang.exe`
@@ -100,7 +114,7 @@ docs/encoder.md.
 - `cargo build --release -p av2-ffi` builds a C library with a dav1d-style API
   (`crates/av2-ffi/include/av2.h`): `av2_decoder_open`, `av2_send_data`,
   `av2_get_picture`, `av2_picture_unref`, `av2_decoder_close`. Set
-  `Av2Settings.use_gpu` to decode with Vulkan compute or on the CPU.
+  `Av2Settings.use_gpu` to decode with Vulkan or Metal compute or on the CPU.
 - `cargo run --release -p av2-player -- clips/tears1080.obu` plays one of the bundled
   sample clips (Tears of Steel, CC BY — see `clips/README.md`) in a window. Any other
   length-delimited `.obu` stream works too (`--fps N`, `--cpu` to decode on the CPU).
@@ -125,6 +139,37 @@ AMD Ryzen 5 5600X + Radeon RX 7900 XT, Windows, Vulkan 1.4.367 (shared PC at
 Reproduce with `cargo run --release -p av2-gpu --example thr -- clip.obu`, which
 takes seconds. `bench_decode` measures the same speed after checking every frame
 against the CPU decoder (see "Build and test" above for making clips).
+
+### Metal on Apple M4
+
+Pictures per second on an Apple M4 (10 CPU cores, 24 GB, macOS 27.3) with the two
+bundled clips, which `thr` repeats. Median of 5 interleaved runs of 2 seconds, with other
+programs running. The output of both clips has the MD5 of AVM's `avmdec`.
+
+| Clip | On the GPU | Copied to the host | CPU model, 1 thread |
+| --- | --- | --- | --- |
+| `tears1080.obu`, 1920x856 | 268 | 267 | 5.5 |
+| `tears4k.obu`, 3840x1714 | 84 | 81 | 1.4 |
+
+The CPU model is this project's own decoder, which is written for clarity and has neither
+SIMD nor threads. It is not a measure of what a processor can do; that is dav2d, which has
+not been measured on this machine. The table above is for other, longer clips, so its
+numbers cannot be compared with these either: the bundled ones have a key frame every 33 and
+17 pictures, and key frames take the longest.
+
+GPU time per frame in ms, from `bench_decode` (one frame at a time, median of 5 runs
+for 1080p and 3 for 4K; they vary by up to a third with the other load):
+
+| Clip | Inter | Transform | Intra | Deblock | CDEF | CCSO | Restoration | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1080p | 1.60 | 0.04 | 0.71 | 0.19 | 0.18 | 0.01 | 0.47 | 3.2 |
+| 4K | 5.78 | 0.11 | 1.40 | 1.31 | 1.34 | 0.04 | 1.07 | 11.0 |
+
+    cargo run --release -p av2-gpu --example thr -- clips/tears1080.obu
+    cargo run --release -p av2-gpu --example bench_decode -- clips/tears1080.obu
+    cargo run --release -p av2-decoder --example thr_cpu -- clips/tears1080.obu
+
+### Encoder
 
 Encode speed of `av2enc`, median of 3 interleaved runs on the same machine, synthetic
 clips from `cargo run --release -p av2-encoder --example gen_clip`; every stream is
@@ -179,12 +224,12 @@ Not yet:
 In three levels, all exact: `av2-dsp` against AVM golden hashes, `av2-decoder`
 against AVM output hashes (`tests/data/reference.txt`), and `av2-gpu` against the
 CPU decoder stage by stage. `cargo test --workspace` runs all of them (the GPU
-tests need a Vulkan 1.3 device; lavapipe is enough for correctness).
+tests need a Vulkan 1.3 device, for which lavapipe is enough, or a Mac).
 
 **What do I need to run it?**
 
 Rust for the CPU decoder, and on x86-64 a processor with AVX2 (see "Build and test").
-For the GPU path, any Vulkan 1.3 device; `AV2_GPU=<text>` picks the device whose name
+For the GPU path, any Vulkan 1.3 device, or a Mac with Metal 3; `AV2_GPU=<text>` picks the device whose name
 contains `<text>`.
 
 **How does it compare to dav2d?**
@@ -192,7 +237,7 @@ contains `<text>`.
 dav2d decodes on the CPU (AVX2/NEON SIMD). There is no AV2 hardware decoder and no
 AV2 profile in Vulkan Video, so compute shaders are the only GPU path today; this
 project moves all sample work — inverse transforms, prediction, in-loop filters,
-film grain — into Vulkan compute. Time a stream with
+film grain — into Vulkan or Metal compute. Time a stream with
 `cargo run --release -p av2-gpu --example thr -- clip.obu` and compare with dav2d on
 the same machine.
 

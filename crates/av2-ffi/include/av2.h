@@ -56,7 +56,7 @@ typedef struct Av2Picture {
 /* Settings for av2_decoder_open(). Pass NULL for the defaults. */
 typedef struct Av2Settings {
     int use_gpu;                /* 0: CPU. 1 (default): GPU when a Vulkan 1.3 device
-                                   is available, else CPU. 2: GPU only. */
+                                   (macOS: Metal 3) is available, else CPU. 2: GPU only. */
     const char *gpu_name;       /* only use a GPU whose name contains this string;
                                    NULL accepts any device (like AV2_GPU) */
 } Av2Settings;

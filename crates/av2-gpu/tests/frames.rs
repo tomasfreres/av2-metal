@@ -9,7 +9,7 @@ mod common;
 
 #[test]
 fn frames_match_the_cpu_decoder() {
-    let context = Context::new().expect("this test needs a Vulkan device");
+    let context = Context::new().expect("this test needs a GPU");
     let mut pass = FramePass::new(&context, 1).unwrap();
     let mut wrong = Vec::new();
     let mut count = 0;
@@ -73,7 +73,7 @@ fn copies_in_inter_frames_match_the_cpu_decoder() {
         raw.len()
     );
 
-    let context = Context::new().expect("this test needs a Vulkan device");
+    let context = Context::new().expect("this test needs a GPU");
     let mut decoder = Decoder::new(&context).unwrap();
     let mut actual = Vec::new();
     for obu in ObuIter::new(&data) {
@@ -93,7 +93,7 @@ fn copies_in_inter_frames_match_the_cpu_decoder() {
 /// The decoder with threads and several frames in flight shows the same pictures.
 #[test]
 fn shown_pictures_match_the_cpu_decoder() {
-    let context = Context::new().expect("this test needs a Vulkan device");
+    let context = Context::new().expect("this test needs a GPU");
     let downloader = Downloader::new(&context);
     let mut wrong = Vec::new();
     for path in streams() {

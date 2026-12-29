@@ -244,6 +244,13 @@ impl Context {
         self.validation_errors.load(Ordering::Relaxed)
     }
 
+    /// Does nothing, because submissions always measure the times of their steps if the device
+    /// can do that. Metal needs this.
+    pub fn measure_steps(&self) {}
+
+    /// Declares buffers that shaders read through their addresses. Only Metal needs this.
+    pub(crate) fn use_buffers(&self, _: Commands, _: impl IntoIterator<Item = RawBuffer>) {}
+
     /// Records the time at which all earlier commands have finished. Each index below
     /// `TIMESTAMPS` can be used once between resets of a [`Submission`].
     pub(crate) fn write_timestamp(&self, commands: Commands, index: u32) {
@@ -490,6 +497,9 @@ impl Drop for Context {
         }
     }
 }
+
+/// The handle of a [`Buffer`].
+pub(crate) type RawBuffer = vk::Buffer;
 
 /// Commands that are being recorded.
 #[derive(Clone, Copy)]

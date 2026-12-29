@@ -490,7 +490,9 @@ impl Submitter<'_, '_> {
             chunk_parts.iter().for_each(|(input, _)| needed.merge(&input.needed));
             let after = self.references.wait(&needed)?;
             let (context, inter, samples) = (self.context, &self.inter[passes], self.shared[0]);
+            let used = self.references.buffers();
             let point = self.submission.submit(Context::URGENT_QUEUE, after, |commands| {
+                context.use_buffers(commands, used);
                 // They write different samples.
                 inter.iter().for_each(|pass| pass.record(commands, samples));
                 barrier(&context.device, commands, SHADER_ACCESS, HOST_READ);
@@ -535,7 +537,9 @@ impl Submitter<'_, '_> {
         let inter = &self.inter[inter];
         let (samples, transforms, last) = (self.shared[0], self.transforms, self.last);
         let is_whole = bands.count() == 1;
+        let used = self.references.buffers();
         let point = self.submission.submit(queue, after, |commands| {
+            context.use_buffers(commands, used);
             let write_timestamp = |index| {
                 if is_whole {
                     context.write_timestamp(commands, index);

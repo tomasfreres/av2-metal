@@ -46,8 +46,33 @@ fn stale(source: &Path, spv: &Path) -> bool {
     }
 }
 
+/// Copies a Metal shader with the files that it includes, because the library compiles it
+/// from a string at run time.
+fn resolve(path: &Path) -> String {
+    let source = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut out = String::new();
+    for line in source.lines() {
+        match line.strip_prefix("#include \"").and_then(|rest| rest.strip_suffix('"')) {
+            Some(name) => out += &resolve(&path.with_file_name(name)),
+            None => out += &format!("{line}\n"),
+        }
+    }
+    out
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=shaders");
+    println!("cargo:rustc-check-cfg=cfg(metal)");
+    let is_macos = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos");
+    if is_macos && env::var_os("CARGO_FEATURE_VULKAN").is_none() {
+        println!("cargo:rustc-cfg=metal");
+        let out_dir = env::var("OUT_DIR").unwrap();
+        for name in SHADERS {
+            let code = resolve(Path::new(&format!("shaders/metal/{name}.metal")));
+            fs::write(Path::new(&out_dir).join(format!("{name}.metal")), code).unwrap();
+        }
+        return;
+    }
     println!("cargo:rerun-if-env-changed=GLSLANG");
     let out_dir_string = env::var("OUT_DIR").unwrap();
     let out_dir = Path::new(&out_dir_string);

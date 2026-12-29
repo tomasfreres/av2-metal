@@ -1,6 +1,6 @@
 [package]
 name = "av2-player"
-description = "Minimal windowed player for AV2 streams: decodes with av2-vulkan, presents with Vulkan"
+description = "Minimal windowed player for AV2 streams: decodes with av2-gpu, presents with Vulkan or Metal"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,17 @@ license.workspace = true
 av2-bitstream = { path = "../av2-bitstream" }
 av2-decoder = { path = "../av2-decoder" }
 av2-gpu = { path = "../av2-gpu", optional = true }
-ash = "0.38"
 winit = "0.30"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ash = "0.38"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+objc2-metal = "0.3"
+objc2-quartz-core = "0.3"
 
 [features]
 default = ["gpu"]

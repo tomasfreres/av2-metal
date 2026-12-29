@@ -1,6 +1,6 @@
 [package]
 name = "av2-gpu"
-description = "Vulkan compute for AV2: reconstruction and the forward transform"
+description = "GPU compute for AV2 (Vulkan, or Metal on macOS): reconstruction and the forward transform"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,10 +8,24 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-ash = "0.38"
 av2-bitstream = { path = "../av2-bitstream" }
 av2-decoder = { path = "../av2-decoder" }
 av2-dsp = { path = "../av2-dsp" }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ash = "0.38"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ash = { version = "0.38", optional = true }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-metal = "0.3"
+
+[features]
+# Uses Vulkan on macOS too, where Metal is the default. This needs a Vulkan 1.3 driver such
+# as MoltenVK and is only there to compare both backends.
+vulkan = ["dep:ash"]
 
 [lints]
 workspace = true

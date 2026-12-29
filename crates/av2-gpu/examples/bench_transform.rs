@@ -24,7 +24,8 @@ fn median(times: impl IntoIterator<Item = Duration>) -> f64 {
 fn main() {
     let bit_depth: u32 = std::env::args().nth(1).map_or(10, |a| a.parse().expect("8 or 10"));
     assert!(matches!(bit_depth, 8 | 10), "the bit depth must be 8 or 10");
-    let context = Context::new().expect("this benchmark needs a Vulkan device");
+    let context = Context::new().expect("this benchmark needs a GPU");
+    context.measure_steps();
     println!("{}, {bit_depth} bit, {WIDTH}x{HEIGHT} samples per batch", context.device_name());
     println!("Median times in ms. Device timestamps: gpu (dispatches), copy (result to host");
     println!("memory). Host times: allocate, upload, submit (until the queue is idle, so it");

@@ -101,6 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let context = Context::new()?;
+    context.measure_steps();
     let mut pass = FramePass::new(&context, 1)?;
     let mut results: Vec<Vec<Vec<Duration>>> = Vec::new();
     let mut frames = Vec::new();

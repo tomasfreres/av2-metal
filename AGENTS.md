@@ -1,6 +1,6 @@
 # AGENTS.md — av2-vulkan
 
-AV2 v1.0.0 decoder in Rust: the CPU parses the bitstream, Vulkan compute shaders do
+AV2 v1.0.0 decoder in Rust: the CPU parses the bitstream, Vulkan (on macOS: Metal) shaders do
 the sample work (inverse transform, prediction, in-loop filters, film grain). The goal is
 bit-exactness with the AVM v1.0.0 reference decoder on the test streams. See
 `docs/architecture.md` for the stage pipeline and why it is split this way.
@@ -37,7 +37,8 @@ bit-exactness with the AVM v1.0.0 reference decoder on the test streams. See
   AVM hashes. Not thread-safe; pictures borrow decoder memory until unref'd.
 - `crates/av2-player` — `av2play`, a minimal windowed player: decodes an `.obu` stream
   (GPU by default, `--cpu` otherwise) and presents it with its own Vulkan swapchain
-  (`src/present.rs`); the YUV→RGB shader is in `shaders/yuv.frag`. Own build.rs compiles
+  (`src/present.rs`, on macOS
+  `src/present_metal.rs` with `shaders/yuv.metal`); the YUV→RGB shader is in `shaders/yuv.frag`. Own build.rs compiles
   `shaders/*.vert|frag` (add new shaders to its `SHADERS` list).
 - `contrib/vlc-av2/` — a VLC codec module (`av2.c`, modeled on VLC's dav1d.c) plus a
   README with the meson/fourcc steps to build VLC with AV2 playback. Not yet compiled
@@ -57,7 +58,7 @@ stage. Keep all three exact; "bit-exact" is the bar, not approximate match.
 - Full check (what CI runs, `.github/workflows/test.yml`):
   `cargo test --workspace` then `cargo clippy --workspace --all-targets -- -D warnings`
   (CI sets `AV2_VALIDATION=1`).
-- GPU tests need a Vulkan 1.3 device and panic with "this test needs a Vulkan device"
+- GPU tests need a Vulkan 1.3 device, or Metal 3 on macOS, and panic with "this test needs a GPU"
   otherwise. A software driver (lavapipe / `mesa-vulkan-drivers`) is enough for
   correctness. On a machine without any Vulkan device, test only the CPU crates:
   `cargo test -p av2-bitstream -p av2-dsp -p av2-decoder`.
@@ -80,6 +81,21 @@ So after editing any `shaders/*.comp` you must regenerate the checked-in SPIR-V 
 (PowerShell: `foreach ($s in Get-ChildItem *.comp) { glslangValidator -V --target-env vulkan1.3 $s.Name -o "$($s.BaseName).spv" }`.)
 If you add a new shader, also add its name to the `SHADERS` array in `build.rs`.
 
+### Metal
+
+On macOS, `src/metal/` takes the place of `context.rs` and `program.rs` with the same
+interface, and `shaders/metal/*.metal` that of the `.comp` files (cfg `metal`, set by
+`build.rs`). The shaders are written by hand, so **change both versions together**, and run the
+tests on both. There is nothing to regenerate: `build.rs` resolves the includes and the
+system compiles the code at run time. New shaders go into the list in `build.rs` and, unless
+a threadgroup is 8x8, into `Shader::threads`. Things that Vulkan allows and Metal does not:
+
+- Invocations must not write different components of the same vector in a buffer. Use scalars.
+- Buffers must exist until the command buffer has *completed*, which is after its event is
+  signaled. `Context::retire` takes care of that.
+- No threadgroup may wait for another one (`runs_all_workgroups` is false).
+- Threadgroup memory limits how many groups run at once: use 16-bit types where they fit.
+
 ## Environment variables
 
 - `AV2_GPU=<text>` — pick the device whose name contains `<text>`.
@@ -89,6 +105,7 @@ If you add a new shader, also add its name to the `SHADERS` array in `build.rs`.
 - `AV2_INTER_SPLIT=0` — disable the inter partition search; `=32` stops at 32x32 leaves
   (default: square leaves down to 16x16).
 - `AV2_VALIDATION=1` — enable the Khronos validation layer (any value except `0` enables it).
+  With Metal, use `MTL_DEBUG_LAYER=1` and `MTL_SHADER_VALIDATION=1` instead.
 - `AV2_WAIT=0|1` — force how prediction workgroups wait for neighbouring blocks
   (default: wait-in-one-dispatch on AMD/NVIDIA/Intel/CPU devices, else one dispatch per
   level; see `docs/architecture.md`).
