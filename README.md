@@ -147,20 +147,22 @@ in this repository (the synthetic ones in `crates/av2-gpu/examples/data`, the ot
 `clips`); dav2d decoded each one repeated up to the number of frames in the table.
 
 **M4** (10 CPU cores, 24 GB, macOS 27.3; dav2d 293407c, release build with NEON, auto
-threads), best of 6 to 7 interleaved runs:
+threads), best run of each decoder:
 
 | Clip | Metal (GPU) | dav2d (CPU) | ratio |
 | --- | --- | --- | --- |
-| 720p synthetic, 2000 frames | 507 | 584 | 0.87x |
-| 1080p synthetic, 1998 frames | 296 | 309 | 0.96x |
-| 4K synthetic, 240 frames | 71 | 53 | 1.35x |
-| 1080p film, 1920x856, 660 frames | 319 | 229 | 1.39x |
-| 4K film, 3840x1714, 340 frames | 105 | 94 | 1.12x |
+| 720p synthetic, 2000 frames | 524 | 584 | 0.90x |
+| 1080p synthetic, 1998 frames | 319 | 309 | 1.03x |
+| 4K synthetic, 240 frames | 76 | 53 | 1.43x |
+| 1080p film, 1920x856, 660 frames | 333 | 229 | 1.45x |
+| 4K film, 3840x1714, 340 frames | 114 | 94 | 1.21x |
 
 The best runs are used because background services of macOS took up to four cores in some of
-the others. That slows dav2d, which needs all cores, much more than the Metal decoder.
+the others. That slows dav2d, which needs all cores, much more than the Metal decoder. Metal was
+measured at 1a04606 in 7 runs. The values of dav2d are from an earlier series, because it did not
+reach them again in this one (576, 299, 49, 220 and 90).
 
-**M4 Max** (the version of dav2d was not recorded), the better of two measurements:
+**M4 Max** (before 1a04606; the version of dav2d was not recorded), the better of two measurements:
 
 | Clip | Metal (GPU) | dav2d (CPU) | ratio |
 | --- | --- | --- | --- |
@@ -191,14 +193,13 @@ become faster.
 This project's own CPU decoder reaches 5.5 and 1.4 pictures per second (`thr_cpu`). It is a
 model for the tests, without SIMD or threads.
 
-GPU time per frame in ms on the M4, measured before `inter` and `refine` changed to threadgroups
-of 32, from `bench_decode` (one frame at a time, median of 5 runs
-for 1080p and 3 for 4K; they vary by up to a third with the other load):
+GPU time per frame in ms for the film clips on the M4, measured at 1a04606 with `bench_decode`
+(one frame at a time, median of 3 runs):
 
 | Clip | Inter | Transform | Intra | Deblock | CDEF | CCSO | Restoration | Total |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1080p | 1.60 | 0.04 | 0.71 | 0.19 | 0.18 | 0.01 | 0.47 | 3.2 |
-| 4K | 5.78 | 0.11 | 1.40 | 1.31 | 1.34 | 0.04 | 1.07 | 11.0 |
+| 1080p | 1.21 | 0.04 | 0.69 | 0.17 | 0.16 | 0.01 | 0.40 | 2.7 |
+| 4K | 4.18 | 0.11 | 1.33 | 1.06 | 1.01 | 0.03 | 0.86 | 8.6 |
 
     cargo run --release -p av2-gpu --example thr -- clips/tears1080.obu
     cargo run --release -p av2-gpu --example bench_decode -- clips/tears1080.obu
