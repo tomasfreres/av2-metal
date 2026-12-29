@@ -142,20 +142,28 @@ against the CPU decoder (see "Build and test" above for making clips).
 
 ### Metal on Apple M4
 
-Pictures per second on an Apple M4 (10 CPU cores, 24 GB, macOS 27.3) with the two
-bundled clips, which `thr` repeats. Median of 5 interleaved runs of 2 seconds, with other
-programs running. The output of both clips has the MD5 of AVM's `avmdec`.
+Pictures per second on an Apple M4 (10 CPU cores, 24 GB, macOS 27.3) with the two bundled
+clips, repeated. Median of 5 interleaved runs against dav2d 293407c (release build with NEON,
+auto threads), with other programs using one to two cores. The output of both decoders has
+the MD5 of AVM's `avmdec`.
 
-| Clip | On the GPU | Copied to the host | CPU model, 1 thread |
-| --- | --- | --- | --- |
-| `tears1080.obu`, 1920x856 | 268 | 267 | 5.5 |
-| `tears4k.obu`, 3840x1714 | 84 | 81 | 1.4 |
+| Clip | Metal, on the GPU | Metal, copied to the host | dav2d (CPU) | ratio |
+| --- | --- | --- | --- | --- |
+| `tears1080.obu`, 1920x856 | 269 | 262 | 221 | 1.2x |
+| `tears4k.obu`, 3840x1714 | 85 | 83 | 90 | 0.95x |
 
-The CPU model is this project's own decoder, which is written for clarity and has neither
-SIMD nor threads. It is not a measure of what a processor can do; that is dav2d, which has
-not been measured on this machine. The table above is for other, longer clips, so its
-numbers cannot be compared with these either: the bundled ones have a key frame every 33 and
-17 pictures, and key frames take the longest.
+The ratio is for the output on the GPU. dav2d keeps about 8 of the 10 cores busy for this,
+the Metal decoder little more than one. dav2d reacts more to other load: with a virtual
+machine running, it fell to 55 at 4K, and Metal to 81.
+
+dav2d is not finished for ARM: about 64% of its processor time at 1080p goes to the
+guided detail filter (`gdf_prep_c`), which has no NEON version at this commit. Expect it to
+become faster. The table above is for another machine and other, longer clips, so its numbers
+cannot be compared with these: the bundled ones have a key frame every 33 and 17 pictures,
+and key frames take the longest.
+
+This project's own CPU decoder reaches 5.5 and 1.4 pictures per second (`thr_cpu`). It is a
+model for the tests, without SIMD or threads.
 
 GPU time per frame in ms, from `bench_decode` (one frame at a time, median of 5 runs
 for 1080p and 3 for 4K; they vary by up to a third with the other load):
@@ -168,6 +176,8 @@ for 1080p and 3 for 4K; they vary by up to a third with the other load):
     cargo run --release -p av2-gpu --example thr -- clips/tears1080.obu
     cargo run --release -p av2-gpu --example bench_decode -- clips/tears1080.obu
     cargo run --release -p av2-decoder --example thr_cpu -- clips/tears1080.obu
+    for i in $(seq 20); do cat clips/tears1080.obu; done > long.obu
+    dav2d -i long.obu --muxer null -o /dev/null
 
 ### Encoder
 
